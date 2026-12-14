@@ -3,11 +3,11 @@ using System.Runtime.InteropServices;
 
 namespace CameraMonitor;
 
-internal sealed record MonitorStatus(string Camera, bool? CameraActive, string? CameraError, string? LightError);
+internal sealed record MonitorStatus(string Camera, bool? CameraActive, LightColour Light, string? CameraError, string? LightError);
 
 internal sealed class CameraStateReporter(
     Func<IReadOnlyList<string>> read,
-    Action<bool> setLight,
+    Action<LightColour> setLight,
     TextWriter output,
     TextWriter errors)
 {
@@ -15,7 +15,7 @@ internal sealed class CameraStateReporter(
     private string? lastError;
     private string? lastLightError;
 
-    public MonitorStatus Check()
+    public MonitorStatus Check(Func<bool> isAway)
     {
         bool active;
         string camera;
@@ -48,9 +48,10 @@ internal sealed class CameraStateReporter(
             active = true;
         }
 
+        var colour = active ? LightColour.Red : isAway() ? LightColour.Off : LightColour.Green;
         try
         {
-            setLight(active);
+            setLight(colour);
             if (lastLightError is not null)
             {
                 output.WriteLine($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] Blynclight command sent again.");
@@ -67,6 +68,6 @@ internal sealed class CameraStateReporter(
             }
         }
 
-        return new MonitorStatus(camera, lastError is null ? active : null, lastError, lastLightError);
+        return new MonitorStatus(camera, lastError is null ? active : null, colour, lastError, lastLightError);
     }
 }

@@ -2,9 +2,11 @@ using HidSharp;
 
 namespace CameraMonitor;
 
+internal enum LightColour { Off, Green, Red }
+
 internal sealed class Blynclight
 {
-    public void SetCameraActive(bool active)
+    public void SetColour(LightColour colour)
     {
         var devices = DeviceList.Local.GetHidDevices(0x2c0d, 0x000b).ToArray();
         if (devices.Length != 1)
@@ -19,13 +21,32 @@ internal sealed class Blynclight
             throw new IOException($"Unexpected Blynclight output report length: {length}.");
         }
 
-        var report = new byte[length];
-        report[active ? 1 : 3] = 255;
-        report[7] = 255;
-        report[8] = 34;
-
+        var report = CreateReport(colour, length);
         using var stream = device.Open();
         stream.WriteTimeout = 2000;
         stream.Write(report);
+    }
+
+    internal static byte[] CreateReport(LightColour colour, int length)
+    {
+        var report = new byte[length];
+        switch (colour)
+        {
+            case LightColour.Red:
+                report[1] = 255;
+                break;
+            case LightColour.Green:
+                report[3] = 255;
+                break;
+            case LightColour.Off:
+                report[4] = 1;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(colour));
+        }
+        report[7] = 255;
+        report[8] = 34;
+
+        return report;
     }
 }

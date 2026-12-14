@@ -10,13 +10,17 @@ internal sealed class TrayApp : ApplicationContext
     private readonly ContextMenuStrip menu;
     private readonly ToolStripMenuItem cameraItem = new("Checking camera...") { Enabled = false };
     private readonly ToolStripMenuItem lightItem = new("Checking light...") { Enabled = false };
+    private readonly ToolStripMenuItem desktopItem = new("Checking session...") { Enabled = false };
     private readonly ToolStripMenuItem startupItem = new("Start with Windows");
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 2000 };
     private readonly CameraStateReporter reporter;
+    private readonly DesktopStateMonitor desktop = new();
     private readonly Icon idleIcon = MakeIcon(Color.ForestGreen);
     private readonly Icon activeIcon = MakeIcon(Color.Firebrick);
     private readonly Icon errorIcon = MakeIcon(Color.DarkOrange);
+    private readonly Icon awayIcon = MakeIcon(Color.Gray);
     private Task<MonitorStatus>? pending;
+    private bool recheckRequested;
     private string? lastWarning;
     private bool closing;
 
@@ -24,11 +28,12 @@ internal sealed class TrayApp : ApplicationContext
     {
         var reader = new CameraUsageReader();
         var light = new Blynclight();
-        reporter = new CameraStateReporter(reader.Read, light.SetCameraActive, TextWriter.Null, TextWriter.Null);
+        reporter = new CameraStateReporter(reader.Read, light.SetColour, TextWriter.Null, TextWriter.Null);
 
         menu = new ContextMenuStrip();
         menu.Items.Add(cameraItem);
         menu.Items.Add(lightItem);
+        menu.Items.Add(desktopItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(startupItem);
         menu.Items.Add("Exit", null, async (_, _) => await ExitAsync());
@@ -43,6 +48,7 @@ internal sealed class TrayApp : ApplicationContext
             Visible = true
         };
 
+        desktop.Changed += DesktopChanged;
         timer.Tick += async (_, _) => await CheckAsync();
         timer.Start();
         _ = CheckAsync();
@@ -52,7 +58,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (closing || pending is not null) return;
 
-        pending = Task.Run(reporter.Check);
+        pending = Task.Run(() => reporter.Check(() => desktop.IsAway));
         try
         {
             var status = await pending;
@@ -62,15 +68,18 @@ internal sealed class TrayApp : ApplicationContext
                 ? status.Camera
                 : $"Camera error: {status.CameraError}";
             lightItem.Text = status.LightError is null
-                ? "Light command sent"
+                ? $"Light command sent: {status.Light.ToString().ToLowerInvariant()}"
                 : $"Light error: {status.LightError}";
+            desktopItem.Text = desktop.Error is { } desktopError
+                ? desktopError
+                : desktop.IsAway ? "Session locked or display off" : "Session available";
 
-            var warning = status.CameraError ?? status.LightError;
+            var warning = status.CameraError ?? status.LightError ?? desktop.Error;
             tray.Icon = warning is not null ? errorIcon
-                : status.CameraActive == true ? activeIcon : idleIcon;
+                : status.CameraActive == true ? activeIcon : status.Light == LightColour.Off ? awayIcon : idleIcon;
             var tip = warning is not null ? "Camera Warning Light: error"
                 : status.CameraActive == true ? "Camera Warning Light: camera in use"
-                    : "Camera Warning Light: camera off";
+                    : status.Light == LightColour.Off ? "Camera Warning Light: away" : "Camera Warning Light: camera off";
             tray.Text = tip;
 
             if (warning is not null && warning != lastWarning)
@@ -97,7 +106,18 @@ internal sealed class TrayApp : ApplicationContext
         finally
         {
             pending = null;
+            if (recheckRequested && !closing)
+            {
+                recheckRequested = false;
+                _ = CheckAsync();
+            }
         }
+    }
+
+    private void DesktopChanged()
+    {
+        if (pending is not null) recheckRequested = true;
+        else _ = CheckAsync();
     }
 
     private void RefreshStartup()
@@ -144,12 +164,14 @@ internal sealed class TrayApp : ApplicationContext
     protected override void ExitThreadCore()
     {
         timer.Dispose();
+        desktop.Dispose();
         tray.Visible = false;
         tray.Dispose();
         menu.Dispose();
         idleIcon.Dispose();
         activeIcon.Dispose();
         errorIcon.Dispose();
+        awayIcon.Dispose();
         base.ExitThreadCore();
     }
 

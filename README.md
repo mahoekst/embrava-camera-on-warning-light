@@ -31,11 +31,12 @@ The app appears in the Windows notification area, sometimes under the hidden-ico
 | State | Light | Tray icon |
 | --- | --- | --- |
 | No camera activity reported | Green | Green |
+| No camera activity, and the session is locked or the display is off | Off | Grey |
 | Camera activity reported | Red | Red |
 | Camera detection error | Red requested | Orange |
 | Light control error | Last received colour | Orange |
 
-The app checks for camera activity roughly every two seconds. Each check takes about half a second. It retries light commands if the dongle is disconnected and reports errors in the tray menu and a notification.
+The app checks for camera activity roughly every two seconds. Each check takes about half a second. Camera activity and detection errors take priority over the locked and display-off states. The app retries light commands if the dongle is disconnected and reports errors in the tray menu and a notification.
 
 When the app exits, the light keeps its last colour. It no longer indicates camera activity until the app runs again.
 
@@ -43,6 +44,8 @@ When the app exits, the light keeps its last colour. It no longer indicates came
 
 - Windows reports camera activity, not whether video is being transmitted to another person. Some cameras or applications may not appear in the sensor activity reports.
 - Each check is a snapshot. Brief activity between checks can be missed.
+- The display-off state follows Windows session display notifications. Manually switching a monitor off may not trigger a notification. Until Windows reports the display state, the app treats it as on.
+- If session or display monitoring fails, the tray icon turns orange. The app continues to use any state it can detect.
 - The wireless dongle does not confirm whether the light received a command. Keep the light charged, switched on and in range.
 - This is an experimental convenience indicator. Do not rely on it as a guaranteed camera warning.
 - The app reports browser processes, not the specific tab or website using the camera.
