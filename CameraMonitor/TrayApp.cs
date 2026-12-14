@@ -1,0 +1,181 @@
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+using System.Security;
+
+namespace CameraMonitor;
+
+internal sealed class TrayApp : ApplicationContext
+{
+    private readonly NotifyIcon tray;
+    private readonly ContextMenuStrip menu;
+    private readonly ToolStripMenuItem cameraItem = new("Checking camera...") { Enabled = false };
+    private readonly ToolStripMenuItem lightItem = new("Checking light...") { Enabled = false };
+    private readonly ToolStripMenuItem startupItem = new("Start with Windows");
+    private readonly System.Windows.Forms.Timer timer = new() { Interval = 2000 };
+    private readonly CameraStateReporter reporter;
+    private readonly Icon idleIcon = MakeIcon(Color.ForestGreen);
+    private readonly Icon activeIcon = MakeIcon(Color.Firebrick);
+    private readonly Icon errorIcon = MakeIcon(Color.DarkOrange);
+    private Task<MonitorStatus>? pending;
+    private string? lastWarning;
+    private bool closing;
+
+    public TrayApp()
+    {
+        var reader = new CameraUsageReader();
+        var light = new Blynclight();
+        reporter = new CameraStateReporter(reader.Read, light.SetCameraActive, TextWriter.Null, TextWriter.Null);
+
+        menu = new ContextMenuStrip();
+        menu.Items.Add(cameraItem);
+        menu.Items.Add(lightItem);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(startupItem);
+        menu.Items.Add("Exit", null, async (_, _) => await ExitAsync());
+        startupItem.Click += (_, _) => ToggleStartup();
+        menu.Opening += (_, _) => RefreshStartup();
+
+        tray = new NotifyIcon
+        {
+            Icon = errorIcon,
+            Text = "Camera Warning Light: checking",
+            ContextMenuStrip = menu,
+            Visible = true
+        };
+
+        timer.Tick += async (_, _) => await CheckAsync();
+        timer.Start();
+        _ = CheckAsync();
+    }
+
+    private async Task CheckAsync()
+    {
+        if (closing || pending is not null) return;
+
+        pending = Task.Run(reporter.Check);
+        try
+        {
+            var status = await pending;
+            if (closing) return;
+
+            cameraItem.Text = status.CameraError is null
+                ? status.Camera
+                : $"Camera error: {status.CameraError}";
+            lightItem.Text = status.LightError is null
+                ? "Light command sent"
+                : $"Light error: {status.LightError}";
+
+            var warning = status.CameraError ?? status.LightError;
+            tray.Icon = warning is not null ? errorIcon
+                : status.CameraActive == true ? activeIcon : idleIcon;
+            var tip = warning is not null ? "Camera Warning Light: error"
+                : status.CameraActive == true ? "Camera Warning Light: camera in use"
+                    : "Camera Warning Light: camera off";
+            tray.Text = tip;
+
+            if (warning is not null && warning != lastWarning)
+            {
+                tray.ShowBalloonTip(5000, "Camera Warning Light", warning, ToolTipIcon.Warning);
+            }
+            lastWarning = warning;
+        }
+        catch (Exception ex)
+        {
+            if (!closing)
+            {
+                cameraItem.Text = $"Monitoring error: {ex.Message}";
+                lightItem.Text = "Light state unknown";
+                tray.Icon = errorIcon;
+                tray.Text = "Camera Warning Light: error";
+                if (ex.Message != lastWarning)
+                {
+                    tray.ShowBalloonTip(5000, "Camera Warning Light", $"Monitoring failed: {ex.Message}", ToolTipIcon.Error);
+                }
+                lastWarning = ex.Message;
+            }
+        }
+        finally
+        {
+            pending = null;
+        }
+    }
+
+    private void RefreshStartup()
+    {
+        try
+        {
+            startupItem.Checked = StartupRegistration.IsEnabled();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            MessageBox.Show($"Could not read the startup setting: {ex.Message}", "Camera Warning Light", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private void ToggleStartup()
+    {
+        try
+        {
+            StartupRegistration.SetEnabled(!StartupRegistration.IsEnabled());
+            RefreshStartup();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            MessageBox.Show($"Could not change the startup setting: {ex.Message}", "Camera Warning Light", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private async Task ExitAsync()
+    {
+        if (closing) return;
+        closing = true;
+        timer.Stop();
+        if (pending is not null)
+        {
+            try { await pending; }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Monitoring failed while exiting: {ex.Message}", "Camera Warning Light", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+        ExitThread();
+    }
+
+    protected override void ExitThreadCore()
+    {
+        timer.Dispose();
+        tray.Visible = false;
+        tray.Dispose();
+        menu.Dispose();
+        idleIcon.Dispose();
+        activeIcon.Dispose();
+        errorIcon.Dispose();
+        base.ExitThreadCore();
+    }
+
+    private static Icon MakeIcon(Color colour)
+    {
+        using var bitmap = new Bitmap(32, 32);
+        using (var graphics = Graphics.FromImage(bitmap))
+        using (var brush = new SolidBrush(colour))
+        using (var border = new Pen(Color.White, 2))
+        {
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            graphics.FillEllipse(brush, 2, 2, 28, 28);
+            graphics.DrawEllipse(border, 2, 2, 28, 28);
+        }
+        var handle = bitmap.GetHicon();
+        try
+        {
+            using var icon = Icon.FromHandle(handle);
+            return (Icon)icon.Clone();
+        }
+        finally
+        {
+            DestroyIcon(handle);
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr handle);
+}
