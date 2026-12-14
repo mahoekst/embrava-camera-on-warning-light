@@ -11,9 +11,11 @@ internal sealed class TrayApp : ApplicationContext
     private readonly ToolStripMenuItem cameraItem = new("Checking camera...") { Enabled = false };
     private readonly ToolStripMenuItem lightItem = new("Checking light...") { Enabled = false };
     private readonly ToolStripMenuItem desktopItem = new("Checking session...") { Enabled = false };
+    private readonly ToolStripMenuItem brightnessItem = new("Green brightness");
     private readonly ToolStripMenuItem startupItem = new("Start with Windows");
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 2000 };
     private readonly CameraStateReporter reporter;
+    private readonly Blynclight light = new();
     private readonly DesktopStateMonitor desktop = new();
     private readonly Icon idleIcon = MakeIcon(Color.ForestGreen);
     private readonly Icon activeIcon = MakeIcon(Color.Firebrick);
@@ -22,12 +24,20 @@ internal sealed class TrayApp : ApplicationContext
     private Task<MonitorStatus>? pending;
     private bool recheckRequested;
     private string? lastWarning;
+    private string? settingsError;
     private bool closing;
 
     public TrayApp()
     {
         var reader = new CameraUsageReader();
-        var light = new Blynclight();
+        try
+        {
+            light.GreenBrightness = GreenBrightnessSettings.Read();
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or SecurityException)
+        {
+            settingsError = $"Could not read green brightness; using 25%: {ex.Message}";
+        }
         reporter = new CameraStateReporter(reader.Read, light.SetColour, TextWriter.Null, TextWriter.Null);
 
         menu = new ContextMenuStrip();
@@ -35,10 +45,22 @@ internal sealed class TrayApp : ApplicationContext
         menu.Items.Add(lightItem);
         menu.Items.Add(desktopItem);
         menu.Items.Add(new ToolStripSeparator());
+        foreach (var brightness in new[] { 10, 25, 50, 100 })
+        {
+            var item = new ToolStripMenuItem($"{brightness}%") { Tag = brightness };
+            item.Click += (_, _) => SetGreenBrightness(brightness);
+            brightnessItem.DropDownItems.Add(item);
+        }
+        menu.Items.Add(brightnessItem);
         menu.Items.Add(startupItem);
         menu.Items.Add("Exit", null, async (_, _) => await ExitAsync());
         startupItem.Click += (_, _) => ToggleStartup();
-        menu.Opening += (_, _) => RefreshStartup();
+        menu.Opening += (_, _) =>
+        {
+            RefreshStartup();
+            foreach (ToolStripMenuItem item in brightnessItem.DropDownItems)
+                item.Checked = item.Tag is int brightness && brightness == light.GreenBrightness;
+        };
 
         tray = new NotifyIcon
         {
@@ -74,7 +96,7 @@ internal sealed class TrayApp : ApplicationContext
                 ? desktopError
                 : desktop.IsAway ? "Session locked or display off" : "Session available";
 
-            var warning = status.CameraError ?? status.LightError ?? desktop.Error;
+            var warning = status.CameraError ?? status.LightError ?? desktop.Error ?? settingsError;
             tray.Icon = warning is not null ? errorIcon
                 : status.CameraActive == true ? activeIcon : status.Light == LightColour.Off ? awayIcon : idleIcon;
             var tip = warning is not null ? "Camera Warning Light: error"
@@ -118,6 +140,21 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (pending is not null) recheckRequested = true;
         else _ = CheckAsync();
+    }
+
+    private void SetGreenBrightness(int brightness)
+    {
+        try
+        {
+            GreenBrightnessSettings.Write(brightness);
+            light.GreenBrightness = brightness;
+            settingsError = null;
+            DesktopChanged();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            MessageBox.Show($"Could not save green brightness: {ex.Message}", "Camera Warning Light", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     private void RefreshStartup()

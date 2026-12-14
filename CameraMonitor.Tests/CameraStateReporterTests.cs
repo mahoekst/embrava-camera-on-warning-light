@@ -148,6 +148,26 @@ public sealed class CameraStateReporterTests
     [Fact]
     public void OffCommandUsesTheBlynclightOffFlag()
     {
-        Assert.Equal(new byte[] { 0, 0, 0, 0, 1, 0, 0, 255, 34 }, Blynclight.CreateReport(LightColour.Off, 9));
+        Assert.Equal(new byte[] { 0, 0, 0, 0, 1, 0, 0, 255, 34 }, Blynclight.CreateReport(LightColour.Off, 9, 25));
+    }
+
+    [Theory]
+    [InlineData(10, 26)]
+    [InlineData(25, 64)]
+    [InlineData(50, 128)]
+    [InlineData(100, 255)]
+    public void BrightnessControlsOnlyTheGreenCommand(int brightness, byte expectedGreen)
+    {
+        Assert.Equal(new byte[] { 0, 0, 0, expectedGreen, 0, 0, 0, 255, 34 }, Blynclight.CreateReport(LightColour.Green, 9, brightness));
+        Assert.Equal(new byte[] { 0, 255, 0, 0, 0, 0, 0, 255, 34 }, Blynclight.CreateReport(LightColour.Red, 9, brightness));
+    }
+
+    [Fact]
+    public void BrightnessSettingsRejectInvalidSavedValues()
+    {
+        Assert.Equal(25, GreenBrightnessSettings.Parse(null));
+        Assert.Equal(50, GreenBrightnessSettings.Parse(50));
+        Assert.Throws<InvalidDataException>(() => GreenBrightnessSettings.Parse(0));
+        Assert.Throws<InvalidDataException>(() => GreenBrightnessSettings.Parse("50"));
     }
 }

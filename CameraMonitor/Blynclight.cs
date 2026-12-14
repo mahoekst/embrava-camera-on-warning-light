@@ -6,6 +6,18 @@ internal enum LightColour { Off, Green, Red }
 
 internal sealed class Blynclight
 {
+    private volatile int greenBrightness = GreenBrightnessSettings.Default;
+
+    public int GreenBrightness
+    {
+        get => greenBrightness;
+        set
+        {
+            GreenBrightnessSettings.Validate(value);
+            greenBrightness = value;
+        }
+    }
+
     public void SetColour(LightColour colour)
     {
         var devices = DeviceList.Local.GetHidDevices(0x2c0d, 0x000b).ToArray();
@@ -21,14 +33,15 @@ internal sealed class Blynclight
             throw new IOException($"Unexpected Blynclight output report length: {length}.");
         }
 
-        var report = CreateReport(colour, length);
+        var report = CreateReport(colour, length, greenBrightness);
         using var stream = device.Open();
         stream.WriteTimeout = 2000;
         stream.Write(report);
     }
 
-    internal static byte[] CreateReport(LightColour colour, int length)
+    internal static byte[] CreateReport(LightColour colour, int length, int greenBrightness)
     {
+        GreenBrightnessSettings.Validate(greenBrightness);
         var report = new byte[length];
         switch (colour)
         {
@@ -36,7 +49,7 @@ internal sealed class Blynclight
                 report[1] = 255;
                 break;
             case LightColour.Green:
-                report[3] = 255;
+                report[3] = (byte)((greenBrightness * 255 + 50) / 100);
                 break;
             case LightColour.Off:
                 report[4] = 1;

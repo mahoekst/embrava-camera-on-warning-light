@@ -26,6 +26,8 @@ Connect the wireless dongle, switch on the light, then run:
 
 The app appears in the Windows notification area, sometimes under the hidden-icons arrow. Right-click its icon to view the camera and light status, enable **Start with Windows**, or exit. Startup is configured for the current Windows user. It is not enabled automatically on first run.
 
+Use **Green brightness** in the tray menu to choose 10%, 25%, 50% or 100%. The default is 25%, and the choice is saved for the current Windows user. The red camera warning remains at full brightness.
+
 ## Behaviour
 
 | State | Light | Tray icon |
