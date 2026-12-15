@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\CameraMonitor\CameraMonitor.csproj" />
+    <ProjectReference Include="..\MicrophoneMonitor\MicrophoneMonitor.csproj" />
   </ItemGroup>
 
 </Project>

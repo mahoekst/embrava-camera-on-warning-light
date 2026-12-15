@@ -60,6 +60,14 @@ Run the tests on Windows with the .NET 10 SDK:
 dotnet test .\CameraMonitor.Tests\CameraMonitor.Tests.csproj
 ```
 
+To try the separate microphone experiment, run:
+
+```powershell
+dotnet run --project .\MicrophoneMonitor\MicrophoneMonitor.csproj
+```
+
+It reports changes to active Windows audio capture sessions and does not control the light or record audio. Capture devices can include inputs other than microphones. An app may keep a session active while muted. Press Ctrl+C to stop.
+
 The app uses [kwolo.WebCamInUseChecker](https://www.nuget.org/packages/kwolo.WebCamInUseChecker/) for Windows sensor activity reports and [HidSharp](https://www.nuget.org/packages/HidSharp/) for USB communication. The Blynclight command format is documented by the [BusyLight project](https://github.com/immersedone/busylight-desktop/blob/master/docs/devices/embrava.md).
 
 This project is independent and is not affiliated with Embrava.
